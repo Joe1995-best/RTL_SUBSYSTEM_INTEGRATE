@@ -1,0 +1,59 @@
+# APB Bus Matrix Specification Schema
+# Defines bus topology for APB interconnect generation
+
+bus_spec:
+  protocol: apb
+  version: "APB4"          # APB3 | APB4
+
+  # Top-level parameters
+  data_width: 32
+  addr_width: 32
+
+  masters:
+    - name: cpu
+      id: 0
+      # Optional: per-master address range restriction
+      addr_range:
+        start: 0x0000_0000
+        end:   0xFFFF_FFFF
+
+  slaves:
+    - name: i2c_ctrl
+      id: 0
+      base_addr: 0x4000_0000
+      size: 0x1000           # address space size
+      # Optional: security (future AXI extension)
+      secure: true
+      # Optional: QoS hint
+      qos: 0
+
+    - name: dma_ctrl
+      id: 1
+      base_addr: 0x4001_0000
+      size: 0x2000
+      secure: true
+      qos: 1
+
+    - name: gpio
+      id: 2
+      base_addr: 0x4002_0000
+      size: 0x1000
+      secure: true
+      qos: 0
+
+  # Address decode rules
+  decode_rules:
+    - description: "I2C Controller registers"
+      addr_range: [0x4000_0000, 0x4000_0FFF]
+      slave_id: 0
+    - description: "DMA Controller registers"
+      addr_range: [0x4001_0000, 0x4001_1FFF]
+      slave_id: 1
+    - description: "GPIO registers"
+      addr_range: [0x4002_0000, 0x4002_0FFF]
+      slave_id: 2
+
+  # Error handling for unmapped addresses
+  error_slave:
+    enabled: true
+    default_response: pslverr  # pslverr | prdata_zero

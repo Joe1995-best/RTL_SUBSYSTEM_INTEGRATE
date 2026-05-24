@@ -1,0 +1,105 @@
+# Address Map Specification
+# Maps logical IP names to physical address ranges
+
+address_map:
+  bus_width: 32
+
+  regions:
+    # Peripheral region: 0x4000_0000 - 0x5FFF_FFFF
+    - name: PERIPH
+      base: 0x4000_0000
+      end:  0x5FFF_FFFF
+
+  entries:
+    - name: i2c_ctrl
+      base_addr: 0x4000_0000
+      size:      0x0000_1000
+      region:    PERIPH
+      description: "I2C Master Controller"
+      register_map:
+        - name: ctrl
+          offset: 0x00
+          access: rw
+        - name: status
+          offset: 0x04
+          access: ro
+        - name: tx_data
+          offset: 0x08
+          access: wo
+        - name: rx_data
+          offset: 0x0C
+          access: ro
+        - name: clk_div
+          offset: 0x10
+          access: rw
+
+    - name: dma_ctrl
+      base_addr: 0x4001_0000
+      size:      0x0000_2000
+      region:    PERIPH
+      description: "OT DMA Controller"
+      register_map:
+        - name: src_addr_lo
+          offset: 0x00
+          access: rw
+        - name: src_addr_hi
+          offset: 0x04
+          access: rw
+        - name: dst_addr_lo
+          offset: 0x08
+          access: rw
+        - name: dst_addr_hi
+          offset: 0x0C
+          access: rw
+        - name: asid
+          offset: 0x10
+          access: rw
+        - name: total_size
+          offset: 0x28
+          access: rw
+        - name: chunk_size
+          offset: 0x2C
+          access: rw
+        - name: transfer_width
+          offset: 0x30
+          access: rw
+        - name: control
+          offset: 0x34
+          access: rw
+        - name: status
+          offset: 0x38
+          access: ro
+        - name: error_code
+          offset: 0x3C
+          access: ro
+        - name: intr_state
+          offset: 0x40
+          access: rw1c
+        - name: intr_enable
+          offset: 0x44
+          access: rw
+        - name: incr_config
+          offset: 0x4C
+          access: rw
+
+    - name: gpio
+      base_addr: 0x4002_0000
+      size:      0x0000_1000
+      region:    PERIPH
+      description: "GPIO Controller"
+      register_map:
+        - name: data_in
+          offset: 0x00
+          access: ro
+        - name: data_out
+          offset: 0x04
+          access: rw
+        - name: output_en
+          offset: 0x08
+          access: rw
+        - name: intr_state
+          offset: 0x10
+          access: rw1c
+        - name: intr_enable
+          offset: 0x14
+          access: rw

@@ -1,0 +1,24 @@
+# Clock Domain Specification
+
+clock_spec:
+  source_clock:
+    name: ext_clk
+    freq_mhz: 50
+    type: differential        # single_ended | differential | crystal
+
+  generated_clocks:
+    - name: core_clk
+      source: ext_clk
+      divider: 1              # 50 MHz
+      domain: core
+      ips: [i2c_ctrl, dma_ctrl, gpio, apb_crossbar, irq_controller]
+
+  reset_synchronization:
+    - name: core_rstn
+      domain: core_clk
+      async_assert: true       # assert asynchronously
+      sync_deassert: true      # deassert synchronously (2-FF synchronizer)
+      polarity: active_low
+
+  # CDC (Clock Domain Crossing) - placeholder for future multi-clock designs
+  cdc_syncers: []

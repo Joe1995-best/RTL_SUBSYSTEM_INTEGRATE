@@ -1,0 +1,66 @@
+# Interrupt Controller Specification
+
+irq_spec:
+  controller_type: vectored    # vectored | simple | nested
+
+  num_sources: 8
+  priority_width: 3            # bits for priority (0 = highest)
+
+  cpu_interface:
+    irq_out: "irq_o"           # single consolidated output to CPU
+    ack_in: "irq_ack_i"        # CPU acknowledgment
+    vector_out: "irq_vector_o[2:0]"  # which source fired (for vectored)
+
+  sources:
+    - id: 0
+      name: i2c_done
+      owner_ip: i2c_ctrl
+      owner_port: intr_done
+      trigger: level_high       # level_high | level_low | edge_rising | edge_falling
+      priority: 3               # 0=highest, 7=lowest
+      auto_clear: false         # must be cleared by SW writing to status reg
+
+    - id: 1
+      name: i2c_error
+      owner_ip: i2c_ctrl
+      owner_port: intr_err
+      trigger: edge_rising
+      priority: 7
+      auto_clear: false
+
+    - id: 2
+      name: dma_done
+      owner_ip: dma_ctrl
+      owner_port: intr_dma_done_o
+      trigger: level_high
+      priority: 2
+      auto_clear: false
+
+    - id: 3
+      name: dma_chunk_done
+      owner_ip: dma_ctrl
+      owner_port: intr_dma_chunk_done_o
+      trigger: level_high
+      priority: 4
+      auto_clear: true          # auto-clear on ack
+
+    - id: 4
+      name: dma_error
+      owner_ip: dma_ctrl
+      owner_port: intr_dma_error_o
+      trigger: edge_rising
+      priority: 6
+      auto_clear: false
+
+    - id: 5
+      name: gpio_intr
+      owner_ip: gpio
+      owner_port: intr_o
+      trigger: level_high
+      priority: 5
+      auto_clear: false
+
+  # Software-triggerable interrupts (for test/debug)
+  sw_irq:
+    enabled: true
+    num_sw_sources: 2

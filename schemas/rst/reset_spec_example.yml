@@ -1,0 +1,41 @@
+# Reset Tree Specification
+
+reset_spec:
+  reset_polarity: active_low
+
+  reset_domains:
+    - name: core_rstn
+      source: external          # external | internal
+      domain: core_clk
+      # IPs in this reset domain
+      ips: [i2c_ctrl, dma_ctrl, gpio, apb_crossbar, irq_controller]
+
+  # Reset release sequencing
+  release_order:
+    - step: 1
+      reset: core_rstn
+      delay_ns: 0               # first to release (CPU/bus)
+    # Future: add second domain with controlled delay
+    # - step: 2
+    #   reset: peri_rstn
+    #   delay_ns: 100
+
+  # Reset distribution
+  distribution:
+    core_rstn:
+      targets:
+        - ip: apb_crossbar
+          port: rstn
+          type: async_assert_sync_deassert
+        - ip: i2c_ctrl
+          port: rst_ni
+          type: async_assert_sync_deassert
+        - ip: dma_ctrl
+          port: rst_ni
+          type: async_assert_sync_deassert
+        - ip: gpio
+          port: rstn
+          type: async_assert_sync_deassert
+        - ip: irq_controller
+          port: rstn
+          type: async_assert_sync_deassert

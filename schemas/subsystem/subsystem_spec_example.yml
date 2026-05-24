@@ -1,0 +1,87 @@
+# Subsystem-level IP Integration Specification
+# This spec defines how multiple IPs are wired together into a subsystem
+
+subsystem:
+  name: demo_subsystem
+  version: "1.0"
+  description: "Demo subsystem with I2C Controller + OT DMA on APB bus"
+  clock_freq_mhz: 50
+  reset_polarity: active_low
+
+# Bus infrastructure
+bus:
+  protocol: apb            # apb | ahb | axi_lite
+  data_width: 32
+  addr_width: 32
+  masters:
+    - name: cpu
+      id: 0
+  slaves:
+    - name: i2c_ctrl
+      base_addr: 0x4000_0000
+      size: 0x1000         # 4KB
+      ip_module: i2c_controller
+      ip_spec: ip_specs/i2c_controller.yml
+    - name: dma_ctrl
+      base_addr: 0x4001_0000
+      size: 0x2000         # 8KB
+      ip_module: ot_dma_core
+      ip_spec: ip_specs/ot_dma.yml
+    - name: gpio
+      base_addr: 0x4002_0000
+      size: 0x1000         # 4KB
+      ip_module: gpio_ctrl
+      ip_spec: ip_specs/gpio.yml
+
+# Interrupt architecture
+interrupts:
+  controller:
+    type: vectored         # vectored | simple
+    num_sources: 8
+    priority_bits: 3
+    trigger_types:         # per-source config
+      - name: i2c_done
+        source_ip: i2c_ctrl
+        trigger: level_high
+        priority: 3
+      - name: i2c_err
+        source_ip: i2c_ctrl
+        trigger: edge_rising
+        priority: 7
+      - name: dma_done
+        source_ip: dma_ctrl
+        trigger: level_high
+        priority: 2
+      - name: dma_err
+        source_ip: dma_ctrl
+        trigger: edge_rising
+        priority: 6
+
+# Clock domains
+clock_domains:
+  - name: core_clk
+    source: external
+    freq_mhz: 50
+    ips: [i2c_ctrl, dma_ctrl, gpio]
+
+# Reset tree
+reset_tree:
+  - name: core_rstn
+    polarity: active_low
+    domain: core_clk
+    reset_order:            # release sequence (first released first)
+      - i2c_ctrl
+      - dma_ctrl
+      - gpio
+
+# Cross-IP data paths (DMA bridges, streaming links)
+data_paths:
+  - name: dma_to_i2c_fifo
+    type: apb_bridge        # apb_bridge | stream | shared_mem
+    source:
+      ip: dma_ctrl
+      port: host_if
+    sink:
+      ip: i2c_ctrl
+      port: host_if
+    description: "DMA can directly read/write I2C TX/RX data registers"
