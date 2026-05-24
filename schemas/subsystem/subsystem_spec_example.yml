@@ -7,6 +7,16 @@ subsystem:
   description: "Demo subsystem with I2C Controller + OT DMA on APB bus"
   clock_freq_mhz: 50
   reset_polarity: active_low
+  infrastructure:
+    - type: clk
+      module: clk_rst_gen
+      dir: clk
+    - type: bus
+      module: apb_crossbar
+      dir: bus
+    - type: irq
+      module: irq_controller
+      dir: irq
 
 # Bus infrastructure
 bus:
@@ -20,16 +30,19 @@ bus:
     - name: i2c_ctrl
       base_addr: 0x4000_0000
       size: 0x1000         # 4KB
+      addr_width: 12        # APB address bits for register decode
       ip_module: i2c_controller
       ip_spec: ip_specs/i2c_controller.yml
     - name: dma_ctrl
       base_addr: 0x4001_0000
       size: 0x2000         # 8KB
+      addr_width: 16        # DMA has larger register space
       ip_module: ot_dma_core
       ip_spec: ip_specs/ot_dma.yml
     - name: gpio
       base_addr: 0x4002_0000
       size: 0x1000         # 4KB
+      addr_width: 12
       ip_module: gpio_ctrl
       ip_spec: ip_specs/gpio.yml
 
@@ -39,23 +52,47 @@ interrupts:
     type: vectored         # vectored | simple
     num_sources: 8
     priority_bits: 3
-    trigger_types:         # per-source config
+    trigger_types:         # per-source config, bit position = list order
       - name: i2c_done
         source_ip: i2c_ctrl
+        signal: i2c_intr_done
         trigger: level_high
         priority: 3
       - name: i2c_err
         source_ip: i2c_ctrl
+        signal: i2c_intr_err
         trigger: edge_rising
+        priority: 7
+      - name: reserved_2
+        source_ip: ''
+        signal: 1'b0
+        trigger: level_low
         priority: 7
       - name: dma_done
         source_ip: dma_ctrl
+        signal: dma_intr_done
         trigger: level_high
         priority: 2
+      - name: dma_chunk
+        source_ip: dma_ctrl
+        signal: dma_intr_chunk
+        trigger: level_high
+        priority: 4
       - name: dma_err
         source_ip: dma_ctrl
+        signal: dma_intr_err
         trigger: edge_rising
         priority: 6
+      - name: reserved_6
+        source_ip: ''
+        signal: 1'b0
+        trigger: level_low
+        priority: 7
+      - name: gpio
+        source_ip: gpio_ctrl
+        signal: gpio_intr
+        trigger: level_high
+        priority: 5
 
 # Clock domains
 clock_domains:

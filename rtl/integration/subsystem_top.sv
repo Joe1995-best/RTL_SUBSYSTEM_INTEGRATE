@@ -141,6 +141,36 @@ module subsystem_top (
   );
 
   //**************************************************************************
+  // Address truncation check (simulation only)
+  // Verifies that high bits beyond addr_width are not erroneously non-zero.
+  //**************************************************************************
+`ifdef ADDR_TRUNC_CHECK
+  // I2C: addr_width=12, so paddr[31:12] must be x or 0 when selected
+  property p_i2c_addr_high_zero;
+    @(posedge core_clk) disable iff (!core_rstn)
+    s0_psel && s0_penable |-> (s0_paddr[31:12] == 0);
+  endproperty
+  assert property (p_i2c_addr_high_zero)
+    else $error("I2C: High bits non-zero in paddr 0x%08h", s0_paddr);
+
+  // DMA: addr_width=16, so paddr[31:16] must be x or 0 when selected
+  property p_dma_addr_high_zero;
+    @(posedge core_clk) disable iff (!core_rstn)
+    s1_psel && s1_penable |-> (s1_paddr[31:16] == 0);
+  endproperty
+  assert property (p_dma_addr_high_zero)
+    else $error("DMA: High bits non-zero in paddr 0x%08h", s1_paddr);
+
+  // GPIO: addr_width=12, so paddr[31:12] must be x or 0 when selected
+  property p_gpio_addr_high_zero;
+    @(posedge core_clk) disable iff (!core_rstn)
+    s2_psel && s2_penable |-> (s2_paddr[31:12] == 0);
+  endproperty
+  assert property (p_gpio_addr_high_zero)
+    else $error("GPIO: High bits non-zero in paddr 0x%08h", s2_paddr);
+`endif
+
+  //**************************************************************************
   // Slave 0: I2C Controller
   //**************************************************************************
   wire i2c_intr_done, i2c_intr_err;

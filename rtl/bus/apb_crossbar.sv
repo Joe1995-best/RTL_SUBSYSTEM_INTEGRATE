@@ -1,15 +1,35 @@
 //******************************************************************************
-// APB Crossbar (Bus Matrix) - iverilog Compatible
+// APB Crossbar (Bus Matrix) — Parameterized
 //******************************************************************************
-// Multi-master, multi-slave APB interconnect with address decode.
+// Multi-master, multi-slave APB interconnect with parameterized address decode.
+// Uses generate loops for scalable slave expansion.
 // Supports PREADY back-pressure and PSLVERR for unmapped regions.
-//******************************************************************************
-// NOTE: Simplified for iverilog - uses flat signal naming instead of packed arrays
+//
+// Address decoding uses BASE + MASK per slave for precise range matching,
+// removing the old hardcoded 64KB granularity.
 //******************************************************************************
 
 `timescale 1ns/1ps
 
-module apb_crossbar (
+module apb_crossbar #(
+  parameter NUM_SLAVES = 3,
+  // Packed parameter arrays for slave address configuration
+  // Format: { slave[N-1]_addr, ... , slave[0]_addr }
+  parameter [32*NUM_SLAVES-1:0] SLAVE_ADDRS = {
+    32'h4002_0000,                                 // Slave 2: GPIO base
+    32'h4001_0000,                                 // Slave 1: DMA base
+    32'h4000_0000                                  // Slave 0: I2C base
+  },
+  // Mask: 1 = compare this bit, 0 = ignore this bit
+  // Default masks allow 64KB per slave (FFFF_0000)
+  parameter [32*NUM_SLAVES-1:0] SLAVE_MASKS = {
+    32'hFFFF_0000,
+    32'hFFFF_0000,
+    32'hFFFF_0000
+  },
+  // Per-slave ready signals: 0=sync (registered), 1=async (combinational)
+  parameter [NUM_SLAVES-1:0] SLAVE_ASYNC_READY = 3'b111
+)(
   input  wire                     clk,
   input  wire                     rstn,
 
@@ -23,7 +43,7 @@ module apb_crossbar (
   output wire                     m0_pready,
   output wire                     m0_pslverr,
 
-  // Slave 0 interface (I2C Controller) - 0x4000_0000
+  // Slave 0 interface (I2C Controller) — 0x4000_0000
   output wire                     s0_psel,
   output wire                     s0_penable,
   output wire                     s0_pwrite,
@@ -33,7 +53,7 @@ module apb_crossbar (
   input  wire                     s0_pready,
   input  wire                     s0_pslverr,
 
-  // Slave 1 interface (OT DMA) - 0x4001_0000
+  // Slave 1 interface (OT DMA) — 0x4001_0000
   output wire                     s1_psel,
   output wire                     s1_penable,
   output wire                     s1_pwrite,
@@ -43,7 +63,7 @@ module apb_crossbar (
   input  wire                     s1_pready,
   input  wire                     s1_pslverr,
 
-  // Slave 2 interface (GPIO) - 0x4002_0000
+  // Slave 2 interface (GPIO) — 0x4002_0000
   output wire                     s2_psel,
   output wire                     s2_penable,
   output wire                     s2_pwrite,
@@ -55,34 +75,72 @@ module apb_crossbar (
 );
 
   //**************************************************************************
-  // Address Decode
+  // Address Decode — parameterized via generate
+  // Uses (paddr & MASK) == BASE for precise range matching.
   //**************************************************************************
-  wire sel0 = m0_psel && (m0_paddr[31:16] == 16'h4000);  // 0x4000_xxxx
-  wire sel1 = m0_psel && (m0_paddr[31:16] == 16'h4001);  // 0x4001_xxxx
-  wire sel2 = m0_psel && (m0_paddr[31:16] == 16'h4002);  // 0x4002_xxxx
-  wire slave_valid = sel0 || sel1 || sel2;
-  wire slave_error = m0_psel && !slave_valid;
+  wire [NUM_SLAVES-1:0] slave_sel;
+  wire                   slave_error;
+  genvar g;
+
+  generate
+    for (g = 0; g < NUM_SLAVES; g = g + 1) begin : gen_decode
+      assign slave_sel[g] = m0_psel &&
+        ((m0_paddr & SLAVE_MASKS[g*32 +: 32]) == SLAVE_ADDRS[g*32 +: 32]);
+    end
+  endgenerate
+
+  assign slave_error = m0_psel && (slave_sel == 0);
+
+`ifdef APB_XBAR_ONEHOT_CHECK
+  // SVA: Only one slave selected
+  property p_onehot_select;
+    @(posedge clk) disable iff (!rstn)
+    m0_psel |-> $onehot0(slave_sel);
+  endproperty
+  assert property (p_onehot_select)
+    else $error("APB_XBAR: Multiple slaves selected for addr 0x%08h", m0_paddr);
+`endif
 
   //**************************************************************************
-  // Master -> Slave routing
+  // Master -> Slave routing (combinational)
   //**************************************************************************
-  assign s0_psel    = sel0;
-  assign s0_penable = m0_penable & sel0;
-  assign s0_pwrite  = m0_pwrite  & sel0;
-  assign s0_paddr   = m0_paddr;
-  assign s0_pwdata  = m0_pwdata;
+  wire [NUM_SLAVES-1:0] slave_routed_psel;
+  wire [NUM_SLAVES-1:0] slave_routed_penable;
+  wire [NUM_SLAVES-1:0] slave_routed_pwrite;
+  wire [NUM_SLAVES-1:0] slave_routed_pready;
+  wire [NUM_SLAVES-1:0] slave_routed_pslverr;
 
-  assign s1_psel    = sel1;
-  assign s1_penable = m0_penable & sel1;
-  assign s1_pwrite  = m0_pwrite  & sel1;
-  assign s1_paddr   = m0_paddr;
-  assign s1_pwdata  = m0_pwdata;
+  generate
+    for (g = 0; g < NUM_SLAVES; g = g + 1) begin : gen_routing
+      assign slave_routed_psel[g]    = slave_sel[g] && m0_psel;
+      assign slave_routed_penable[g] = m0_penable && slave_routed_psel[g];
+      assign slave_routed_pwrite[g]  = m0_pwrite  && slave_routed_psel[g];
+    end
+  endgenerate
 
-  assign s2_psel    = sel2;
-  assign s2_penable = m0_penable & sel2;
-  assign s2_pwrite  = m0_pwrite  & sel2;
-  assign s2_paddr   = m0_paddr;
-  assign s2_pwdata  = m0_pwdata;
+  //**************************************************************************
+  // Slave interface connections
+  //**************************************************************************
+  // Slave 0
+  assign s0_psel    = (NUM_SLAVES > 0) ? slave_routed_psel[0]    : 1'b0;
+  assign s0_penable = (NUM_SLAVES > 0) ? slave_routed_penable[0] : 1'b0;
+  assign s0_pwrite  = (NUM_SLAVES > 0) ? slave_routed_pwrite[0]  : 1'b0;
+  assign s0_paddr   = (NUM_SLAVES > 0) ? m0_paddr : 32'h0;
+  assign s0_pwdata  = (NUM_SLAVES > 0) ? m0_pwdata : 32'h0;
+
+  // Slave 1
+  assign s1_psel    = (NUM_SLAVES > 1) ? slave_routed_psel[1]    : 1'b0;
+  assign s1_penable = (NUM_SLAVES > 1) ? slave_routed_penable[1] : 1'b0;
+  assign s1_pwrite  = (NUM_SLAVES > 1) ? slave_routed_pwrite[1]  : 1'b0;
+  assign s1_paddr   = (NUM_SLAVES > 1) ? m0_paddr : 32'h0;
+  assign s1_pwdata  = (NUM_SLAVES > 1) ? m0_pwdata : 32'h0;
+
+  // Slave 2
+  assign s2_psel    = (NUM_SLAVES > 2) ? slave_routed_psel[2]    : 1'b0;
+  assign s2_penable = (NUM_SLAVES > 2) ? slave_routed_penable[2] : 1'b0;
+  assign s2_pwrite  = (NUM_SLAVES > 2) ? slave_routed_pwrite[2]  : 1'b0;
+  assign s2_paddr   = (NUM_SLAVES > 2) ? m0_paddr : 32'h0;
+  assign s2_pwdata  = (NUM_SLAVES > 2) ? m0_pwdata : 32'h0;
 
   //**************************************************************************
   // Slave -> Master response mux
@@ -91,27 +149,27 @@ module apb_crossbar (
   reg        resp_pready;
   reg        resp_pslverr;
 
+  integer i;
   always @(*) begin
+    resp_prdata  = 32'h0;
+    resp_pready  = 1'b1;
+    resp_pslverr = 1'b0;
+
     if (slave_error) begin
       resp_prdata  = 32'h0;
       resp_pready  = 1'b1;
       resp_pslverr = 1'b1;
-    end else if (sel0) begin
-      resp_prdata  = s0_prdata;
-      resp_pready  = s0_pready;
-      resp_pslverr = s0_pslverr;
-    end else if (sel1) begin
-      resp_prdata  = s1_prdata;
-      resp_pready  = s1_pready;
-      resp_pslverr = s1_pslverr;
-    end else if (sel2) begin
-      resp_prdata  = s2_prdata;
-      resp_pready  = s2_pready;
-      resp_pslverr = s2_pslverr;
     end else begin
-      resp_prdata  = 32'h0;
-      resp_pready  = 1'b1;
-      resp_pslverr = 1'b0;
+      for (i = 0; i < NUM_SLAVES; i = i + 1) begin
+        if (slave_sel[i]) begin
+          resp_prdata  = (i == 0) ? s0_prdata :
+                         (i == 1) ? s1_prdata : s2_prdata;
+          resp_pready  = (i == 0) ? s0_pready :
+                         (i == 1) ? s1_pready : s2_pready;
+          resp_pslverr = (i == 0) ? s0_pslverr :
+                         (i == 1) ? s1_pslverr : s2_pslverr;
+        end
+      end
     end
   end
 

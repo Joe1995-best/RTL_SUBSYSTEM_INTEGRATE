@@ -1,0 +1,67 @@
+name: RTL Subsystem CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  compile-and-sim:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq iverilog python3-pip
+        pip install --break-system-packages pyyaml
+
+    - name: Compile
+      run: python3 scripts/build_sim.py compile
+
+    - name: Simulate
+      run: python3 scripts/build_sim.py sim
+
+    - name: Mutation test (smoke)
+      run: |
+        mkdir -p /tmp/mut_ci
+        python3 engines/subsystem_mutator.py inject --operator SS-BASE --target rtl/ --output /tmp/mut_ci --seed 42
+        echo "SS-BASE mutation injected"
+
+  lint:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install verilator
+      run: sudo apt-get install -y -qq verilator
+
+    - name: Lint
+      run: python3 scripts/build_sim.py --simulator verilator compile || echo "Lint warnings (non-blocking)"
+
+  python-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Install dependencies
+      run: |
+        pip install pyyaml pytest
+
+    - name: Run tests
+      run: |
+        if [ -d tests ]; then
+          python3 -m pytest tests/ -v
+        else
+          echo "No tests directory yet"
+        fi
